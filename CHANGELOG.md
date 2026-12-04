@@ -2,7 +2,7 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
-## Unreleased
+## 0.9.3
 
 - **Only gear you can get now.** Best in Slot, its 2nd to 5th picks and the level previews leave out raids that aren't open on WoW Forever, and quests that need their drops. Onyxia's Lair, Barrow Deeps and Hyjal Summit join on 9 December; the other raids stay out until they open.
 - **BiS through 5th BiS at level 60.** When you look at level 60, a setting over your character picks BiS, 2nd BiS, 3rd BiS, 4th BiS or 5th BiS, and every slot and your character's look switch to that pick. Rings and trinkets are dealt in turn so the pair never repeats, and a one-hander gets an off hand. A piece you wear that's within your pick is marked gold with its rank, like "3rd best in slot at 60"; the gear rating still measures against the best.
