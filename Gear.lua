@@ -358,9 +358,20 @@ local function choices(out, byGroup, mainList, offList, mhOf)
         return l
     end
     for _, slot in pairs(SINGLE) do if out[slot] then ch[slot] = from(out[slot], byGroup[slot]) end end
-    -- a ring or trinket slot: its pick, then the best of the rest (never the other slot's pick)
-    for a, b in pairs({ [11] = 12, [12] = 11, [13] = 14, [14] = 13 }) do
-        if out[a] then ch[a] = from(out[a], a <= 12 and byGroup.ring or byGroup.trinket, out[b] and { [out[b].id] = true }) end
+    -- rings and trinkets rank as one list, dealt in turn to the pair's two
+    -- slots (1st and 2nd, then 3rd and 4th...), so the two never hold the same piece
+    for a, b in pairs({ [11] = 12, [13] = 14 }) do
+        if out[a] then
+            local both, skip = { out[a] }, { [out[a].id] = true }
+            if out[b] then both[2] = out[b]; skip[out[b].id] = true end
+            for _, e in ipairs(topK(a == 11 and byGroup.ring or byGroup.trinket, 2 * K - #both, skip)) do both[#both + 1] = e end
+            ch[a], ch[b] = {}, {}
+            for i, e in ipairs(both) do
+                local t = (i % 2 == 1) and ch[a] or ch[b]
+                t[#t + 1] = e
+            end
+            if #ch[b] == 0 then ch[b] = nil end
+        end
     end
     if out[18] then ch[18] = from(out[18], byGroup.ranged) end
     -- the main hand: two-handers and main hands, a main hand counted with its best off hand
@@ -372,7 +383,12 @@ local function choices(out, byGroup, mainList, offList, mhOf)
         for _, e in ipairs(topK(all, K - 1, skip, function(e) return e.group == "2h" and e.score or mhOf(e) end)) do l[#l + 1] = e end
         ch[16] = l
     end
-    if out[17] then ch[17] = from(out[17], offList, out[16] and { [out[16].id] = true }) end
+    if out[17] then ch[17] = from(out[17], offList, out[16] and { [out[16].id] = true })
+    else
+        -- with a two-hander as the best, the off hands still rank, for a lower pick that's a main hand
+        local l = topK(offList, K, {})
+        if #l > 0 then ch[17] = l end
+    end
     return ch
 end
 
@@ -493,12 +509,19 @@ function G.ShownState()
     return statePrev
 end
 
-function G.ShownResult()
+local function shownBest()
     local l, cur = G.PreviewLevel(), G.MyLevel()
     if l <= cur then return state.result end
     if l >= G.MAX_LEVEL then return G.Result60() end
     local r = statePrev.result
     if r and r.level == l and r.key == scoreKey() then return r end
+end
+
+-- at level 60 the slots show the BiS you picked: the best, or the 2nd to 5th best
+function G.ShownResult()
+    local r = shownBest()
+    if r and G.ShowingTop60 and G.ShowingTop60() then return G.AtRank(r, G.TopN()) end
+    return r
 end
 
 function G.ComputePreview(done)
@@ -525,13 +548,43 @@ function G.SetTopN(n)
     local db = ns.CodexDB and ns.CodexDB()
     if db then db.bisTop = math.max(1, math.min(G.TOP_MAX, tonumber(n) or 1)) end
 end
-G.TOP_LABELS = { "Top BiS", "Top 2 BiS", "Top 3 BiS", "Top 4 BiS", "Top 5 BiS" }
+G.TOP_LABELS = { "BiS", "2nd BiS", "3rd BiS", "4th BiS", "5th BiS" }
+
+-- A result with each slot's k-th best piece in place of its best (a slot with
+-- fewer choices keeps its last); kept until the result or k changes
+local rankCache = setmetatable({}, { __mode = "k" })
+function G.AtRank(res, k)
+    if not (res and res.slots) or (k or 1) <= 1 then return res end
+    local c = rankCache[res]
+    if c and c.k == k then return c.res end
+    local slots = {}
+    for slot in pairs(res.slots) do
+        if type(slot) == "number" then
+            local l = G.Choices(res, slot, k)
+            slots[slot] = l[#l]
+        end
+    end
+    -- the off hand follows the main hand: none behind a two-hander, the k-th off hand behind a one-hander
+    local mh = slots[16]
+    if mh and mh.group == "2h" then slots[17], slots.twoHand = nil, true
+    else
+        local l = G.Choices(res, 17, k)
+        slots[17], slots.twoHand = l[#l], nil
+    end
+    slots.choices = res.slots.choices
+    local out = {}
+    for key, v in pairs(res) do out[key] = v end
+    out.slots, out.rank, out.base = slots, k, res
+    rankCache[res] = { k = k, res = out }
+    return out
+end
 
 -- a slot's choices in a result, best first, as many as asked for (n: default 1)
 function G.Choices(res, slot, n)
     local out = {}
     if not (res and res.slots) then return out end
-    local l = res.choices and res.choices[slot]
+    local all = res.choices or res.slots.choices
+    local l = all and all[slot]
     if not l then l = { res.slots[slot] } end
     for i = 1, math.min(n or 1, #l) do out[i] = l[i] end
     return out
@@ -1010,76 +1063,7 @@ function G.RankText(rank, capital)
     return (ORD[rank] or (rank .. "th")) .. " best in slot"
 end
 
--- The next best pieces at level 60, small beside the slot's name: shown when
--- you look at level 60 and chose more than the top piece
-local ALT = 15
-local function altButton(b, i)
-    b.alts = b.alts or {}
-    local a = b.alts[i]
-    if a then return a end
-    a = CreateFrame("Button", nil, b)
-    a:SetSize(ALT, ALT)
-    a:SetFrameLevel(b:GetFrameLevel() + 2)
-    a.edge = a:CreateTexture(nil, "BACKGROUND")
-    a.edge:SetAllPoints()
-    a.edge:SetColorTexture(0, 0, 0, 0.9)
-    a.icon = a:CreateTexture(nil, "ARTWORK")
-    a.icon:SetPoint("TOPLEFT", 1, -1)
-    a.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-    a.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    a:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    a:SetScript("OnEnter", function(self)
-        local e = self.entry
-        if not (e and GameTooltip) then return end
-        GameTooltip:SetOwner(self, b.side == "right" and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
-        pcall(GameTooltip.SetHyperlink, GameTooltip, e.link)
-        GameTooltip:AddLine("Codex: " .. G.RankText(self.rank) .. " at level 60" .. (isWorn(e.id) and ", and you're wearing it" or ""), GOLD[1], GOLD[2], GOLD[3], true)
-        for _, src in ipairs(e.src or {}) do
-            if src:find("^Quest reward") or src:find("^Trash in") then GameTooltip:AddLine(src, 0.8, 0.8, 0.8, true) end
-        end
-        GameTooltip:Show()
-    end)
-    a:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    a:SetScript("OnClick", function(self, button)
-        local cm = M()
-        if self.entry and cm and cm.ShowItem then cm.ShowItem(self.entry.link, button) end
-    end)
-    b.alts[i] = a
-    return a
-end
-
 function G.ShowingTop60() return G.PreviewLevel() >= G.MAX_LEVEL end
-
-local function paintAlts(b, res)
-    -- { entry, rank }: in "Best in slot" the best is the slot's own piece, so
-    -- the row starts at the 2nd; in "Your gear" the slot shows what you wear,
-    -- so the row is the top pieces other than that
-    local list = {}
-    if G.ShowingTop60() and res then
-        local mine = ui.preview == "Your gear"
-        for i, e in ipairs(G.Choices(res, b.slot, G.TopN())) do
-            if (mine and not (b.entry and b.entry.id == e.id)) or (not mine and i > 1) then list[#list + 1] = { e, i } end
-        end
-        if mine and G.TopN() == 1 then list = {} end     -- the best is already named under the slot
-    end
-    local capW = tonumber(b.cap.GetStringWidth and b.cap:GetStringWidth()) or 40
-    for i, it in ipairs(list) do
-        local e = it[1]
-        local a = altButton(b, i)
-        a.entry, a.rank = e, it[2]
-        a.icon:SetTexture(itemIcon(e.id) or emptyTexture(b.slot))
-        local r, g, bl = qualityRGB(e.quality)
-        if isWorn(e.id) then a.edge:SetColorTexture(1, 0.80, 0.30, 1) else a.edge:SetColorTexture(r * 0.8, g * 0.8, bl * 0.8, 1) end
-        a:ClearAllPoints()
-        local x = capW + 6 + (i - 1) * (ALT + 3)
-        if b.side == "right" then a:SetPoint("RIGHT", b.cap, "RIGHT", -x, 0)
-        else a:SetPoint("LEFT", b.cap, "LEFT", x, 0) end
-        a:Show()
-    end
-    for i = #list + 1, #(b.alts or {}) do b.alts[i]:Hide(); b.alts[i].entry = nil end
-    b.altCount = #list
-end
-G.PaintAlts = paintAlts
 
 -- "Best in slot" view
 local function paintBest(b, res)
@@ -1092,7 +1076,10 @@ local function paintBest(b, res)
     setBisMark(b, worn, at60)
     b.tipLines = nil
     if e then
-        local lines = { at60 and ("Codex: " .. G.RankText(rank) .. " at level 60, and you're wearing it") or worn and "Codex: your best in slot, and you're wearing it" or "Codex: your best in slot" }
+        local k = res and res.rank or 1
+        local lines = { at60 and ("Codex: " .. G.RankText(rank) .. " at level 60, and you're wearing it")
+            or k > 1 and ("Codex: " .. G.RankText(k) .. " at level 60" .. (worn and ", and you're wearing it" or ""))
+            or worn and "Codex: your best in slot, and you're wearing it" or "Codex: your best in slot" }
         for _, src in ipairs(e.src or {}) do
             if src:find("^Quest reward") or src:find("^Trash in") then lines[#lines + 1] = src end
         end
@@ -1263,7 +1250,7 @@ function G.Build(page)
     ui.topPick.format = function(v) return G.TOP_LABELS[tonumber(v)] or tostring(v) end
     ui.topPick.Refresh()
     ui.topPick:SetPoint("TOP", page, "TOP", 0, -TOP + 4)      -- over the character, under the rule
-    ui.topPick.tip = "At level 60: show the best piece for each slot, or the best few. The next best sit small beside each slot's name, best first; hover one to see it."
+    ui.topPick.tip = "At level 60: show the best piece for each slot, or the 2nd to 5th best."
     ui.topPick:Hide()
     ui.ratingLabel = page:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     ui.ratingLabel:SetPoint("TOPRIGHT", ui.previewCycle, "BOTTOMRIGHT", 0, -8)
@@ -1509,7 +1496,8 @@ local function paintBanner(res)
         text = C.dim .. ("Looking through the loot Codex knows%s... %d of %d|r"):format(ahead and (" for level " .. pl) or "", st.done or 0, st.total or 0)
     elseif res then
         -- kept short: the line has about 220px before the level slider
-        text = C.dim .. (ahead and ("Level " .. pl .. " best, by ") or "Best now, by ")
+        local rk = (res.rank or 1) > 1 and G.TOP_LABELS[res.rank]
+        text = C.dim .. (rk and (rk .. " at level " .. G.MAX_LEVEL .. ", by ") or ahead and ("Level " .. pl .. " best, by ") or "Best now, by ")
             .. tostring(res.by or "Codex") .. ".|r"
         -- while item details are still arriving, the count takes the line's place
         if (st.waiting or 0) > 0 then text = C.dim .. ("Loading %d items...|r"):format(st.waiting) end
@@ -1522,9 +1510,10 @@ local function paintBanner(res)
 
     -- how close your gear is: your pieces' score against the best pieces'
     local have, best, owned, slots = 0, 0, 0, 0
-    if res then
+    local top = res and (res.base or res)     -- always against the very best
+    if top then
         for slot in pairs(SLOT_INFO) do
-            local e = res.slots[slot]
+            local e = top.slots[slot]
             if e then
                 slots = slots + 1
                 best = best + e.score
@@ -1548,7 +1537,6 @@ local function paint()
     local mine = ui.preview == "Your gear"
     for _, b in pairs(ui.slots or {}) do
         if mine then paintWorn(b, res) else paintBest(b, res) end
-        paintAlts(b, res)
     end
     if ui.topPick then
         if G.ShowingTop60() then ui.topPick:Show() else ui.topPick:Hide() end
