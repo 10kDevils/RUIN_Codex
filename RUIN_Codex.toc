@@ -17,6 +17,7 @@ QuestData\QuestRewards.lua
 Weights.lua
 ItemStats.lua
 Codex.lua
+Releases.lua
 Gear.lua
 RewardPick.lua
 RankUp.lua

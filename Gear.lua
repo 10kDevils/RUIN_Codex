@@ -79,11 +79,20 @@ local function planner()
 end
 
 local scores = {}          -- spec key -> { [id] = score or false }
+-- which raids are open: when one opens, the lists are worked out again
+local function releaseStamp()
+    local Rl, out = ns.Releases, ""
+    if not Rl then return out end
+    for _, dg in ipairs(ns.Raids or {}) do if Rl.RaidOpen(dg.name) then out = out .. (dg.id or dg.name) .. "," end end
+    return out
+end
+G.ReleaseStamp = releaseStamp
+
 local function scoreKey()
     local cm = M()
     local spec = cm and cm.MySpec and cm.MySpec() or "?"
     local lvl = UnitLevel and UnitLevel("player") or 0
-    return (planner() and "rfp:" or "codex:") .. tostring(spec) .. ":" .. tostring(lvl)
+    return (planner() and "rfp:" or "codex:") .. tostring(spec) .. ":" .. tostring(lvl) .. ":" .. releaseStamp()
 end
 local function scoreOf(id, link, key)
     local t = scores[key]
@@ -123,7 +132,7 @@ local gatherAll
 local function gather(level)
     local fac = UnitFactionGroup and UnitFactionGroup("player") or "?"
     local classId = UnitClass and select(3, UnitClass("player")) or 0
-    local gkey = level .. ":" .. tostring(fac) .. ":" .. tostring(classId)
+    local gkey = level .. ":" .. tostring(fac) .. ":" .. tostring(classId) .. ":" .. releaseStamp()
     if not gathered[gkey] then gathered[gkey] = gatherAll(level, false) end
     -- what you wear is read fresh each time (it's yours already)
     local out, seen = {}, {}
@@ -171,10 +180,12 @@ gatherAt = function(level, withWorn)
         out[#out + 1] = c
     end
     local loot = ns.Loot and ns.Loot.For
-    for _, list in ipairs({ ns.Dungeons or {}, ns.Raids or {} }) do
+    local Rl = ns.Releases
+    for li, list in ipairs({ ns.Dungeons or {}, ns.Raids or {} }) do
         for _, dg in ipairs(list) do
-            -- a place far above you has nothing you can wear yet
-            if lowLevel(dg) <= level + 3 and loot then
+            -- a place far above you has nothing you can wear yet; a raid
+            -- that isn't open on WoW Forever has nothing you can get yet
+            if lowLevel(dg) <= level + 3 and loot and not (li == 2 and Rl and not Rl.RaidOpen(dg.name)) then
                 local ok, d = pcall(loot, dg)
                 if ok and type(d) == "table" then
                     for _, b in ipairs(d.bosses or {}) do
@@ -193,7 +204,7 @@ gatherAt = function(level, withWorn)
     local P = rawget(_G, "RuinousForeverPlanner")
     local ed = type(P) == "table" and type(P.EfficiencyData) == "table" and P.EfficiencyData.dungeons
     for _, d in ipairs(type(ed) == "table" and ed or {}) do
-        if (tonumber(d.min) or 0) <= level + 3 then
+        if (tonumber(d.min) or 0) <= level + 3 and not (Rl and not Rl.PlaceOpen(tostring(d.name))) then
             for _, it in ipairs(type(d.items) == "table" and d.items or {}) do
                 local where = tostring(d.name or "a dungeon")
                 if it.questID then add(it.id, "Quest reward, " .. where)
@@ -224,7 +235,8 @@ gatherAt = function(level, withWorn)
                     if q and (q[1] ~= "") and (q[4] == 0 or q[4] == side)
                         and (q[5] == 0 or not cbit or bit.band(q[5], cbit) ~= 0)
                         and q[3] <= level and ql >= level - G.QUEST_WINDOW and (r[1] == 0 or r[1] <= level)
-                        and not (isDone and isDone(qid)) then
+                        and not (isDone and isDone(qid))
+                        and not (Rl and not Rl.QuestOpen(q[1], q[6])) then
                         local zone = q[6] and q[6] > 0 and areaName and areaName(q[6])
                         add(id, "Quest reward: " .. q[1] .. (zone and (", " .. zone) or ""))
                         break
