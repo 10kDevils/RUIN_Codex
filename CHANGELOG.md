@@ -2,6 +2,10 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## Unreleased
+
+- **Top 5 Best in Slot at level 60.** When you look at level 60, a setting over your character picks Top BiS through Top 5 BiS. The next best pieces sit small beside each slot's name, best first (hover one to see it, click to link it), and a piece you wear that's in your chosen top is marked gold with its rank, like "3rd best in slot at 60".
+
 ## 0.9.2
 
 - Version matched to the rest of the RUIN suite; no changes.
