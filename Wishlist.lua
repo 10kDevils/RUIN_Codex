@@ -63,6 +63,28 @@ function WL.RaidLoot()
     return raidCache
 end
 
+-- raids not open yet that have an opening time: { { name, at }, ... }, soonest first
+function WL.Upcoming()
+    local Rl = ns.Releases
+    local out = {}
+    if not (Rl and Rl.RAIDS) then return out end
+    for _, dg in ipairs(ns.Raids or {}) do
+        local at = Rl.RAIDS[dg.name]
+        if type(at) == "number" and not Rl.RaidOpen(dg.name) then out[#out + 1] = { name = dg.name, at = at } end
+    end
+    table.sort(out, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.name < b.name end)
+    return out
+end
+
+-- raids open now (by Releases.lua), whether or not their loot lists are known
+function WL.OpenRaids()
+    local Rl, out = ns.Releases, {}
+    for _, dg in ipairs(ns.Raids or {}) do
+        if not Rl or Rl.RaidOpen(dg.name) then out[#out + 1] = dg.name end
+    end
+    return out
+end
+
 ---------------------------------------------------------------------------
 -- Your own list
 ---------------------------------------------------------------------------
@@ -139,22 +161,51 @@ function WL.Add(d, sender)
     end
     store()[key(sender)] = { n = short(sender), c = type(d.c) == "string" and d.c:sub(1, 16) or nil, w = w, h = h, t = now() }
     for k, e in pairs(store()) do if now() - (e.t or 0) > KEEP then store()[k] = nil end end
+    WL.Forget()
     if WL.onChange then pcall(WL.onChange) end
 end
+
+-- Item id -> the lists that want it / have it, built from everyone's lists
+-- the first time it's needed (the tooltip asks on every item hover) and
+-- built again after a list comes in, or when the saved lists are replaced.
+local index = { wants = nil, has = nil, from = nil }
+local function lookup()
+    local s = store()
+    if index.wants and index.from == s then return index end
+    local wants, has = {}, {}
+    for _, e in pairs(s) do
+        local seenW, seenH = {}, {}
+        for _, x in ipairs(e.w or {}) do
+            -- the first entry for an id counts (a list names each id once)
+            if x.id and not seenW[x.id] then
+                seenW[x.id] = true
+                local l = wants[x.id] or {}
+                l[#l + 1] = { e = e, rank = x.rank }
+                wants[x.id] = l
+            end
+        end
+        for _, h in ipairs(e.h or {}) do
+            if not seenH[h] then
+                seenH[h] = true
+                local l = has[h] or {}
+                l[#l + 1] = e
+                has[h] = l
+            end
+        end
+    end
+    index.wants, index.has, index.from = wants, has, s
+    return index
+end
+function WL.Forget() index.wants, index.has, index.from = nil, nil, nil end
 
 -- who wants this item, best rank first: { { name, class, rank } }; and who has it
 function WL.For(id)
     id = tonumber(id)
     local want, has = {}, {}
     if not id then return want, has end
-    for _, e in pairs(store()) do
-        for _, x in ipairs(e.w or {}) do
-            if x.id == id then want[#want + 1] = { name = e.n, class = e.c, rank = x.rank }; break end
-        end
-        for _, h in ipairs(e.h or {}) do
-            if h == id then has[#has + 1] = { name = e.n, class = e.c }; break end
-        end
-    end
+    local ix = lookup()
+    for _, x in ipairs(ix.wants[id] or {}) do want[#want + 1] = { name = x.e.n, class = x.e.c, rank = x.rank } end
+    for _, e in ipairs(ix.has[id] or {}) do has[#has + 1] = { name = e.n, class = e.c } end
     table.sort(want, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.name < b.name end)
     table.sort(has, function(a, b) return a.name < b.name end)
     return want, has
@@ -215,6 +266,15 @@ function WL.Init(module, cdb)
             WL.Update()
         end)
     end)
+    -- a raid opening while you're online: your list changes then, so send it
+    local timed = {}
+    for _, r in ipairs(WL.Upcoming()) do
+        local wait = r.at - now() + 30
+        if wait > 0 and wait < 7 * 86400 and not timed[r.at] then      -- one update per opening time
+            timed[r.at] = true
+            C_Timer.After(wait, function() WL.Update() end)
+        end
+    end
     -- gear changes: send again when the list changes
     local pending = false
     pcall(M.RegisterEvent, M, "PLAYER_EQUIPMENT_CHANGED", function()

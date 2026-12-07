@@ -340,14 +340,20 @@ end
 
 -- the k highest-scoring entries, best first (skip: ids to leave out; value: what to rank by)
 G.TOP_MAX = 5
-local function topK(list, k, skip, value)
-    local out, taken = {}, {}
-    value = value or function(e) return e.score end
+-- (each entry's value is worked out once, not once a pass: for main hands it
+-- looks for the best off hand to go with it)
+local topK
+do
+    local function byScore(e) return e.score end
+    topK = function(list, k, skip, value)
+    local out, taken, vals = {}, {}, {}
+    value = value or byScore
     for _ = 1, k do
         local top, tv
         for _, e in ipairs(list or {}) do
             if not taken[e] and not (skip and skip[e.id]) then
-                local v = value(e)
+                local v = vals[e]
+                if v == nil then v = value(e); vals[e] = v end
                 if not top or v > tv then top, tv = e, v end
             end
         end
@@ -357,6 +363,7 @@ local function topK(list, k, skip, value)
         out[#out + 1] = top
     end
     return out
+    end
 end
 
 -- each slot's choices, best first (the pick, then the next best), up to G.TOP_MAX
@@ -433,8 +440,13 @@ local function pick(byGroup)
     else
         out[16], out[17] = mh, oh
     end
+    -- a main hand with the best off hand that isn't the same item: the best
+    -- off hand, or the next best when the main hand is that item
+    local o1 = best(offList)
+    local o2 = o1 and best(offList, { [o1.id] = true })
     local function mhOf(e)
-        local o = best(offList, { [e.id] = true })
+        local o = o1
+        if o1 and e.id == o1.id then o = o2 end
         return e.score + (o and o.score or 0)
     end
     out.choices = choices(out, byGroup, mainList, offList, mhOf)
