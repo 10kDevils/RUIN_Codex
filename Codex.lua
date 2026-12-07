@@ -587,6 +587,10 @@ local function onTooltip(tooltip)
     end
     local ok2, line2 = pcall(dropLine, link)
     if ok2 and line2 then tooltip:AddLine(line2) end
+    if ns.Wishlist then
+        local ok3, line3 = pcall(ns.Wishlist.TooltipLine, itemIdFromLink(link))
+        if ok3 and line3 then tooltip:AddLine(line3, nil, nil, nil, true) end
+    end
 end
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
@@ -863,7 +867,22 @@ end
 local function recordKill(inst, boss, n)
     db.kills[inst] = db.kills[inst] or {}
     db.kills[inst][boss] = (db.kills[inst][boss] or 0) + (n or 1)
+    -- a dated log of the last week's kills, for the weekly recap
+    db.killLog = type(db.killLog) == "table" and db.killLog or {}
+    local t = GetServerTime()
+    db.killLog[#db.killLog + 1] = { i = inst, b = boss, t = t }
+    while #db.killLog > 0 and (t - (db.killLog[1].t or 0) > 8 * 86400 or #db.killLog > 600) do table.remove(db.killLog, 1) end
     refreshPage()
+end
+
+-- this week's boss kills by RUIN: total, and by dungeon or raid { [inst] = n }
+function M.WeekKills(since)
+    since = since or (GetServerTime() - 7 * 86400)
+    local total, by = 0, {}
+    for _, e in ipairs(db and db.killLog or {}) do
+        if (e.t or 0) >= since then total = total + 1; by[e.i] = (by[e.i] or 0) + 1 end
+    end
+    return total, by
 end
 
 local recentKill = {}
@@ -2348,6 +2367,10 @@ function M:OnEnable()
     db.bis, db.pathSolo, db.pathGroup, db.pathSort, db.onlyUpgrades = nil, nil, nil, nil, nil
     ns.CodexDB = function() return db end
     ns.CodexHelpers = { myClass = myClass, mySpec = mySpec, CLASSES = CLASSES }
+    if ns.Wishlist then
+        ns.Wishlist.Init(self, db)
+        self.Wishlist = ns.Wishlist      -- for RUIN Muster
+    end
     if ns.Macros then ns.Macros.Init(self) end
     if ns.RankUp then ns.RankUp.Init(self) end
     -- a loot data addon can fill RUIN_CodexLoot = { [instance] = data, ... } before Codex loads

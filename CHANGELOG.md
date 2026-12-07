@@ -2,6 +2,10 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## Unreleased
+
+- **Raid loot wishlists.** At level 60, your Best in Slot picks (best through 5th) that drop in an open raid become your wishlist, shared with the org, along with the raid pieces you already wear. Any item's tooltip says who in RUIN wants it, how high it ranks for them, and who has it.
+
 ## 0.9.3
 
 - **Only gear you can get now.** Best in Slot, its 2nd to 5th picks and the level previews leave out raids that aren't open on WoW Forever, and quests that need their drops. Onyxia's Lair, Barrow Deeps and Hyjal Summit join on 9 December; the other raids stay out until they open.

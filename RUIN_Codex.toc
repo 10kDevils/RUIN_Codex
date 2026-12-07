@@ -19,6 +19,7 @@ ItemStats.lua
 Codex.lua
 Releases.lua
 Gear.lua
+Wishlist.lua
 RewardPick.lua
 RankUp.lua
 SpellMath.lua
