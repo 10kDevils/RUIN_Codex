@@ -2,6 +2,10 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## 0.9.6
+
+- Version matched to the rest of the suite.
+
 ## 0.9.5
 
 - **Raid loot wishlists.** At level 60, your Best in Slot picks (best through 5th) that drop in an open raid become your wishlist, shared with the org, along with the raid pieces you already wear. Any item's tooltip says who in RUIN wants it, how high it ranks for them, and who has it.
