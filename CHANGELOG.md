@@ -2,6 +2,11 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## 0.9.8
+
+- **Drops and kills count once per group on WoW Forever.** Codex picks one RUIN member per group to report for those without RUIN; it compared "Asterion" with "Asterion Sumarr" and could count a drop or a boss kill more than once.
+- Spell ranks are read on clients with the classic spell book, for the rank-up check.
+
 ## 0.9.7
 
 - Version matched to the rest of the suite.

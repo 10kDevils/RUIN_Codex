@@ -30,7 +30,7 @@ local C = W.COLORS
 -- What the player lets RUIN share about them (RUIN Core: Settings > Display)
 local function shares(kind) return not (R.Shares and not R:Shares(kind)) end
 
-local M = R:RegisterModule("Codex", { version = "0.9.7" })
+local M = R:RegisterModule("Codex", { version = "0.9.8" })
 ns.Codex = M
 
 local DEFAULTS = { drops = {}, kills = {}, mobs = {}, collapsed = {}, tooltip = true, spec = "Auto", installed = {},
@@ -662,21 +662,24 @@ end
 local function short(n) return (tostring(n or ""):gsub("%-.*$", "")) end
 
 -- RUIN members online, by short name (lower case).
+-- (compared by the first word: WoW Forever's unit names leave the second out,
+-- "Asterion" for "Asterion Sumarr", and rosters and chat don't)
+local function first1(n) return (short(n):match("^%S+") or ""):lower() end
 local function ruinNames()
     local set = {}
-    for _, p in ipairs(R:GetOnlineMembers() or {}) do if p.name then set[short(p.name):lower()] = true end end
+    for _, p in ipairs(R:GetOnlineMembers() or {}) do if p.name then set[first1(p.name)] = true end end
     return set
 end
 
 -- Your group, by short name (you included).
 local function groupNames()
-    local out = { short(UnitName("player")) }
+    local out = { short(R:GetPlayer().name) }
     local n = GetNumGroupMembers and GetNumGroupMembers() or 0
     local raid = IsInRaid and IsInRaid()
     for k = 1, n do
         local unit = raid and ("raid" .. k) or ("party" .. k)
         local name = UnitName(unit)
-        if type(name) == "string" and not (issecretvalue and issecretvalue(name)) and name ~= out[1] then out[#out + 1] = short(name) end
+        if type(name) == "string" and not (issecretvalue and issecretvalue(name)) and first1(name) ~= first1(out[1]) then out[#out + 1] = short(name) end
     end
     return out
 end
@@ -685,23 +688,23 @@ end
 -- they don't run RUIN and you're the first RUIN member of the group by name,
 -- so each drop is counted once however many RUIN members are there.
 local function reportsFor(looter)
-    local me = short(UnitName("player"))
-    if looter == "me" or short(looter):lower() == me:lower() then return true end
+    local me = first1(R:GetPlayer().name)
+    if looter == "me" or first1(looter) == me then return true end
     local ruin = ruinNames()
-    if ruin[short(looter):lower()] then return false end           -- their own RUIN reports it
+    if ruin[first1(looter)] then return false end           -- their own RUIN reports it
     local first
     for _, n in ipairs(groupNames()) do
-        local low = n:lower()
-        if (ruin[low] or low == me:lower()) and (not first or low < first) then first = low end
+        local low = first1(n)
+        if (ruin[low] or low == me) and (not first or low < first) then first = low end
     end
-    return first == me:lower()
+    return first == me
 end
 M.ReportsFor = reportsFor
 
 local recent = {}          -- "id|looter" -> time, so the chat line and the encounter event count once
 local function report(inst, id, looter, q)
     if not id or (q ~= nil and q < 2) then return end
-    local key = id .. "|" .. short(looter == "me" and UnitName("player") or looter):lower()
+    local key = id .. "|" .. first1(looter == "me" and R:GetPlayer().name or looter)
     if recent[key] and GetTime() - recent[key] < 15 then return end
     recent[key] = GetTime()
     recordDrop(inst, id)
@@ -854,11 +857,11 @@ M.MatchBoss = matchBoss
 -- The first RUIN member of your group by name reports for the group (you,
 -- when you're alone or the only RUIN member), so a kill counts once.
 local function iReportForGroup()
-    local me = short(UnitName("player")):lower()
+    local me = first1(R:GetPlayer().name)
     local ruin = ruinNames()
     local first
     for _, n in ipairs(groupNames()) do
-        local low = n:lower()
+        local low = first1(n)
         if (ruin[low] or low == me) and (not first or low < first) then first = low end
     end
     return first == nil or first == me

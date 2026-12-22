@@ -83,7 +83,8 @@ function RU.KnownBest()
             for i = (offset or 0) + 1, (offset or 0) + (num or 0) do
                 local kind, id = GetSpellBookItemInfo(i, bookType)
                 if kind == "SPELL" and id then
-                    local name, sub = GetSpellBookItemName and GetSpellBookItemName(i, bookType)
+                    local name, sub
+                    if GetSpellBookItemName then name, sub = GetSpellBookItemName(i, bookType) end
                     note(id, name or spellName(id), sub)
                 end
             end

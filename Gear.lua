@@ -1506,7 +1506,7 @@ end
 ---------------------------------------------------------------------------
 local function paintBanner(res)
     local cname, race, cc = classInfo()
-    local me = UnitName and UnitName("player") or ""
+    local me = R:GetPlayer().name or ""
     ui.nameText:SetText(me)
     local spec = res and res.spec or (M() and M().MySpec and M().MySpec())
     local level = (UnitLevel and UnitLevel("player")) or 0
